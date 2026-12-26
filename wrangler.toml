@@ -1,0 +1,18 @@
+name = "kotak-masukan"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Batas waktu pengisian (ISO 8601, WIB). Sesudah ini /api/submit menolak isian,
+# dan `kotak-masukan open` baru mau decrypt sesudah waktu ini.
+CLOSES_AT = "2027-01-10T23:59:59+07:00"
+# Batas jumlah isian di database, supaya D1 tidak bisa dibanjiri.
+MAX_SUBMISSIONS = "500"
+
+# PASSWORD_SHA256 = secret, tidak di file ini:
+#   wrangler pages secret put PASSWORD_SHA256
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kotak-masukan"
+database_id = "00000000-0000-0000-0000-000000000000"
