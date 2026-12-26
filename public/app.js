@@ -1,5 +1,8 @@
 import { encrypt } from "./encrypt.js";
-import { PUBLIC_KEY } from "./public-key.js";
+import { deriveToken } from "./decrypt.js";
+
+// Diisi dari GET /api/config (hasil setup di /setup.html).
+let config = null;
 
 const ASPECTS = ["communication", "direction", "incident_response", "openness", "technical", "leadership", "attitude"];
 
@@ -33,23 +36,28 @@ const submitButton = document.getElementById("submit");
 const result = document.getElementById("result");
 const status = document.getElementById("status");
 
-fetch("/api/status", { cache: "no-store", credentials: "omit" })
-  .then((r) => (r.ok ? r.json() : Promise.reject(new Error("status " + r.status))))
+fetch("/api/config", { cache: "no-store", credentials: "omit" })
+  .then((r) => (r.ok ? r.json() : Promise.reject(new Error("config " + r.status))))
   .then((data) => {
     const closesAt = new Date(data.closesAt).toLocaleString("id-ID", {
       timeZone: "Asia/Jakarta",
       dateStyle: "full",
       timeStyle: "short",
     });
-    if (data.closed) {
+    if (!data.configured) {
+      status.textContent = "Kotak masukan belum siap. Tunggu kabar dari Tian.";
+      submitButton.disabled = true;
+    } else if (data.closed) {
       status.textContent = "Pengisian sudah ditutup pada " + closesAt + " WIB.";
       submitButton.disabled = true;
     } else {
+      config = data;
       status.textContent = "Pengisian dibuka sampai " + closesAt + " WIB.";
     }
   })
   .catch(() => {
-    status.textContent = "";
+    status.textContent = "Gagal memuat halaman. Muat ulang.";
+    submitButton.disabled = true;
   });
 
 const confirmSection = document.getElementById("confirm");
@@ -68,7 +76,7 @@ form.addEventListener("submit", (event) => {
 
   const password = document.getElementById("password").value;
   if (password.length === 0) {
-    result.textContent = "Isi sandi dari grup dulu.";
+    result.textContent = "Isi kode isi dari grup dulu.";
     return;
   }
 
@@ -93,14 +101,6 @@ form.addEventListener("submit", (event) => {
 
   // Ringkasan disusun dengan textContent, bukan innerHTML.
   confirmSummary.replaceChildren();
-  for (const box of document.querySelectorAll(".rating")) {
-    const aspect = box.dataset.aspect;
-    const dt = document.createElement("dt");
-    dt.textContent = box.querySelector("p").textContent;
-    const dd = document.createElement("dd");
-    dd.textContent = ratings[aspect] === null ? "dilewati" : String(ratings[aspect]);
-    confirmSummary.append(dt, dd);
-  }
   for (const [label, text] of [
     ["Yang perlu dipertahankan", submission.keep],
     ["Yang perlu diubah", submission.change],
@@ -110,6 +110,14 @@ form.addEventListener("submit", (event) => {
     dt.textContent = label;
     const dd = document.createElement("dd");
     dd.textContent = text === "" ? "(kosong)" : text;
+    confirmSummary.append(dt, dd);
+  }
+  for (const box of document.querySelectorAll(".rating")) {
+    const aspect = box.dataset.aspect;
+    const dt = document.createElement("dt");
+    dt.textContent = box.querySelector("p").textContent;
+    const dd = document.createElement("dd");
+    dd.textContent = ratings[aspect] === null ? "dilewati" : String(ratings[aspect]);
     confirmSummary.append(dt, dd);
   }
 
@@ -135,27 +143,29 @@ confirmBack.addEventListener("click", () => {
 
 // Langkah 2: baru di sini isian di-encrypt lalu dikirim.
 confirmYes.addEventListener("click", async () => {
-  if (pending === null) {
+  if (pending === null || config === null) {
     return;
   }
   const password = pending.password;
   confirmYes.disabled = true;
   confirmBack.disabled = true;
-  result.textContent = "Encrypt lalu mengirim...";
+  result.textContent = "Memeriksa kode isi, encrypt, lalu mengirim...";
 
   let sent = false;
   try {
-    const encrypted = await encrypt(JSON.stringify(pending.submission), PUBLIC_KEY);
+    // Kode isi tidak dikirim; yang dikirim hanya fill token hasil PBKDF2.
+    const fillToken = await deriveToken(password, config.fillTokenSalt);
+    const encrypted = await encrypt(JSON.stringify(pending.submission), config.publicKey);
     const response = await fetch("/api/submit", {
       method: "POST",
       cache: "no-store",
       credentials: "omit",
-      headers: { "Content-Type": "application/json", "X-Password": password },
+      headers: { "Content-Type": "application/json", "X-Fill-Token": fillToken },
       body: JSON.stringify(encrypted),
     });
     if (response.status === 204) {
       sent = true;
-      result.textContent = "Terkirim. Terima kasih! Mau menambah lagi? Silakan isi ulang.";
+      result.textContent = "Terkirim. Terima kasih! Mau menambah lagi? Silakan isi ulang, termasuk kode isi.";
     } else {
       result.textContent = "Gagal: " + (await response.text()) + " Isianmu belum terkirim dan masih ada di form.";
     }
@@ -171,9 +181,8 @@ confirmYes.addEventListener("click", async () => {
     }
     submitButton.disabled = false;
     if (sent) {
-      // Sandi dipertahankan supaya pengisi bisa langsung mengirim isian berikutnya.
+      // Form dikosongkan termasuk kode isi: setiap isian baru wajib memasukkan kode isi lagi.
       form.reset();
-      document.getElementById("password").value = password;
     }
     result.scrollIntoView({ block: "center" });
   }
