@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Setup Kotak Masukan</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Setup Kotak Masukan</h1>
+
+  <p>Halaman ini hanya bisa dipakai <strong>sekali</strong>. Kode isi dan kode baca tidak dikirim ke server: browser ini membuat key, mengunci private key dengan kode baca, lalu hanya mengirim hash dan bahan terenkripsi.</p>
+
+  <p class="notice"><strong>Kode baca tidak bisa dipulihkan.</strong> Kalau lupa, isian tidak bisa dibuka oleh siapa pun. Pakai 4 sampai 5 kata acak, bukan nama atau tanggal lahir.</p>
+
+  <p id="status" class="status"></p>
+
+  <form id="setup-form" novalidate>
+    <fieldset>
+      <legend>Setup token</legend>
+      <label for="setup-token">Setup token (dari berkas di laptop Tian)</label>
+      <input id="setup-token" type="password" autocomplete="off" maxlength="200" required>
+    </fieldset>
+
+    <fieldset>
+      <legend>Kode isi (dibagikan ke teman-teman)</legend>
+      <label for="fill-code">Kode isi (min. 12 karakter)</label>
+      <input id="fill-code" type="password" autocomplete="new-password" maxlength="500" required>
+      <label for="fill-code-again">Ulangi kode isi</label>
+      <input id="fill-code-again" type="password" autocomplete="new-password" maxlength="500" required>
+    </fieldset>
+
+    <fieldset>
+      <legend>Kode baca (hanya Tian)</legend>
+      <label for="read-code">Kode baca (min. 16 karakter, wajib beda dari kode isi)</label>
+      <input id="read-code" type="password" autocomplete="new-password" maxlength="500" required>
+      <label for="read-code-again">Ulangi kode baca</label>
+      <input id="read-code-again" type="password" autocomplete="new-password" maxlength="500" required>
+    </fieldset>
+
+    <button id="save" type="submit">Simpan setup</button>
+  </form>
+
+  <p id="result" class="result" role="status" aria-live="polite"></p>
+</main>
+<script type="module" src="setup.js"></script>
+</body>
+</html>
