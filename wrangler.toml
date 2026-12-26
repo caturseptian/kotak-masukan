@@ -15,4 +15,4 @@ MAX_SUBMISSIONS = "500"
 [[d1_databases]]
 binding = "DB"
 database_name = "kotak-masukan"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "dff12f1d-3ea6-4bfc-bdb5-b9e32bce0579"
