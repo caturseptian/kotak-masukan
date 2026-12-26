@@ -11,6 +11,7 @@ ROOT="$(pwd)"
 PORT=8788
 WORK="$(mktemp -d /tmp/kotak-masukan-test.XXXXXX)"
 PASSWORD="uji-sandi-$(openssl rand -hex 8)"
+PASSPHRASE="uji-passphrase-$(openssl rand -hex 8)"
 SERVER_PID=""
 FAILS=0
 
@@ -49,10 +50,14 @@ check() {
 }
 
 go build -o "$WORK/kotak-masukan" ./cmd/kotak-masukan
-"$WORK/kotak-masukan" keygen --private-key "$WORK/private-key.txt" --public-key-js public/public-key.js >/dev/null
+printf '%s\n%s\n' "$PASSPHRASE" "$PASSPHRASE" | "$WORK/kotak-masukan" keygen --private-key "$WORK/private-key.json" --public-key-js public/public-key.js >/dev/null
 PUBLIC_KEY="$(sed -n 's/^export const PUBLIC_KEY = "\(.*\)";$/\1/p' public/public-key.js)"
-check "keygen tidak menimpa private key" 1 "$("$WORK/kotak-masukan" keygen --private-key "$WORK/private-key.txt" --public-key-js "$WORK/x.js" >/dev/null 2>&1; echo $?)"
-check "mode private key" 600 "$(/usr/bin/stat -f %Lp "$WORK/private-key.txt")"
+check "keygen tidak menimpa private key" 1 "$(printf '%s\n%s\n' "$PASSPHRASE" "$PASSPHRASE" | "$WORK/kotak-masukan" keygen --private-key "$WORK/private-key.json" --public-key-js "$WORK/x.js" >/dev/null 2>&1; echo $?)"
+check "keygen passphrase tidak sama ditolak" 1 "$(printf '%s\n%s\n' "$PASSPHRASE" "lain-lain-lain-lain" | "$WORK/kotak-masukan" keygen --private-key "$WORK/k2.json" --public-key-js "$WORK/x.js" >/dev/null 2>&1; echo $?)"
+check "keygen passphrase pendek ditolak" 1 "$(printf 'pendek\npendek\n' | "$WORK/kotak-masukan" keygen --private-key "$WORK/k3.json" --public-key-js "$WORK/x.js" >/dev/null 2>&1; echo $?)"
+check "keygen gagal tidak membuat berkas" 0 "$(ls "$WORK"/k2.json "$WORK"/k3.json 2>/dev/null | wc -l | tr -d ' ')"
+check "berkas private key terenkripsi (pbkdf2)" 1 "$(grep -c '"kdf":"pbkdf2-sha256","iterations":600000' "$WORK/private-key.json")"
+check "mode private key" 600 "$(/usr/bin/stat -f %Lp "$WORK/private-key.json")"
 
 PASSWORD_HASH="$(printf '%s' "$PASSWORD" | shasum -a 256 | cut -d' ' -f1)"
 printf 'PASSWORD_SHA256=%s\n' "$PASSWORD_HASH" > .dev.vars
@@ -106,21 +111,23 @@ check "plaintext tidak ada di D1" 0 "$(grep -c 'responsnya cepat' "$WORK/export.
 
 printf 'CLOSES_AT = "2099-01-01T00:00:00+07:00"\n' > "$WORK/future.toml"
 printf 'CLOSES_AT = "2020-01-01T00:00:00+07:00"\n' > "$WORK/past.toml"
-check "open ditolak sebelum CLOSES_AT" 1 "$("$WORK/kotak-masukan" open --private-key "$WORK/private-key.txt" --export "$WORK/export.json" --wrangler-toml "$WORK/future.toml" >/dev/null 2>&1; echo $?)"
+check "open passphrase salah ditolak" 1 "$(printf 'passphrase-salah-sekali\n' | "$WORK/kotak-masukan" open --private-key "$WORK/private-key.json" --export "$WORK/export.json" --wrangler-toml "$WORK/past.toml" >"$WORK/wrong.md" 2>&1; echo $?)"
+check "passphrase salah tidak membuka isian" 0 "$(grep -c 'responsnya cepat' "$WORK/wrong.md" || true)"
+check "open ditolak sebelum CLOSES_AT" 1 "$(printf '%s\n' "$PASSPHRASE" | "$WORK/kotak-masukan" open --private-key "$WORK/private-key.json" --export "$WORK/export.json" --wrangler-toml "$WORK/future.toml" >/dev/null 2>&1; echo $?)"
 
-"$WORK/kotak-masukan" open --private-key "$WORK/private-key.txt" --export "$WORK/export.json" --wrangler-toml "$WORK/past.toml" > "$WORK/report.md"
+printf '%s\n' "$PASSPHRASE" | "$WORK/kotak-masukan" open --private-key "$WORK/private-key.json" --export "$WORK/export.json" --wrangler-toml "$WORK/past.toml" > "$WORK/report.md"
 check "open sesudah CLOSES_AT" 0 "$?"
 check "jumlah isian terbuka" 1 "$(grep -c '^Jumlah isian: 3 (gagal decrypt/validasi: 0)$' "$WORK/report.md")"
 check "rata-rata komunikasi (4,2,4)" 1 "$(grep -c '^- Komunikasi: 3.33 (3 nilai)$' "$WORK/report.md")"
 check "teks unicode utuh" 1 "$(grep -c '^emoji 🙂 dan "kutip"$' "$WORK/report.md")"
 
 node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1]));const t=JSON.parse(require("fs").readFileSync(process.argv[2]));d[0].results.push({payload:JSON.stringify(t)});process.stdout.write(JSON.stringify(d))' "$WORK/export.json" "$WORK/tampered.json" > "$WORK/export-tampered.json"
-"$WORK/kotak-masukan" open --private-key "$WORK/private-key.txt" --export "$WORK/export-tampered.json" --wrangler-toml "$WORK/past.toml" > "$WORK/report2.md" 2>&1 && rc=0 || rc=$?
+printf '%s\n' "$PASSPHRASE" | "$WORK/kotak-masukan" open --private-key "$WORK/private-key.json" --export "$WORK/export-tampered.json" --wrangler-toml "$WORK/past.toml" > "$WORK/report2.md" 2>&1 && rc=0 || rc=$?
 check "ciphertext diubah -> exit 1" 1 "$rc"
 check "ciphertext diubah dihitung gagal" 1 "$(grep -c 'gagal decrypt/validasi: 1)' "$WORK/report2.md")"
 
-"$WORK/kotak-masukan" keygen --private-key "$WORK/other-key.txt" --public-key-js "$WORK/other.js" >/dev/null
-"$WORK/kotak-masukan" open --private-key "$WORK/other-key.txt" --export "$WORK/export.json" --wrangler-toml "$WORK/past.toml" > "$WORK/report3.md" 2>&1 && rc=0 || rc=$?
+printf '%s\n%s\n' "$PASSPHRASE" "$PASSPHRASE" | "$WORK/kotak-masukan" keygen --private-key "$WORK/other-key.json" --public-key-js "$WORK/other.js" >/dev/null
+printf '%s\n' "$PASSPHRASE" | "$WORK/kotak-masukan" open --private-key "$WORK/other-key.json" --export "$WORK/export.json" --wrangler-toml "$WORK/past.toml" > "$WORK/report3.md" 2>&1 && rc=0 || rc=$?
 check "private key lain tidak bisa decrypt" 1 "$(grep -c 'Jumlah isian: 0 (gagal decrypt/validasi: 3)' "$WORK/report3.md")"
 
 check "server tidak menulis IP/isi ke log" 0 "$(grep -v 'Ready on' "$WORK/server.log" | grep -cE '127\.0\.0\.1|responsnya|X-Password|'"$PASSWORD" || true)"
