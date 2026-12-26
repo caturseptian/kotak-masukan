@@ -1,23 +1,29 @@
 // Command kotak-masukan: keygen dan decrypt isian, dijalankan di laptop Tian.
 //
 //	kotak-masukan keygen
-//	    Membuat key pair P-256. Private key ditulis ke
-//	    ~/.local/share/kotak-masukan/private-key.txt (mode 0600, tidak menimpa),
-//	    public key ditulis ke public/public-key.js.
+//	    Membuat key pair P-256 dan meminta passphrase dua kali. Private key
+//	    di-encrypt dengan passphrase (PBKDF2-SHA256 600.000 iterasi + AES-256-GCM)
+//	    lalu ditulis ke ~/.local/share/kotak-masukan/private-key.json
+//	    (mode 0600, tidak menimpa). Public key ditulis ke public/public-key.js.
 //
 //	kotak-masukan open --export export.json
-//	    Decrypt semua isian dari hasil
+//	    Meminta passphrase, lalu decrypt semua isian dari hasil
 //	    `wrangler d1 execute DB --remote --json --command "SELECT payload FROM submissions"`.
 //	    Menolak berjalan sebelum CLOSES_AT di wrangler.toml. Urutan isian diacak.
 //
-// Hanya standard library Go.
+// Passphrase dibaca dari terminal tanpa echo. Bila stdin bukan terminal (uji
+// otomatis), passphrase dibaca per baris dari stdin.
+//
+// Dependency di luar standard library: golang.org/x/term (baca passphrase tanpa echo).
 package main
 
 import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
+	"bufio"
 	"crypto/hkdf"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -32,7 +38,15 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"golang.org/x/term"
 )
+
+// Jumlah iterasi PBKDF2-SHA256 untuk passphrase private key (rekomendasi OWASP 2023+).
+const pbkdf2Iterations = 600000
+
+// Panjang minimal passphrase private key.
+const minPassphraseLength = 12
 
 // Urutan dan label aspect = urutan di public/index.html.
 var aspects = []string{"communication", "direction", "incident_response", "openness", "technical", "leadership", "attitude"}
@@ -52,6 +66,16 @@ type payload struct {
 	EPK string `json:"epk"`
 	IV  string `json:"iv"`
 	CT  string `json:"ct"`
+}
+
+// Format berkas private key terenkripsi.
+type keyFile struct {
+	V          int    `json:"v"`
+	KDF        string `json:"kdf"`
+	Iterations int    `json:"iterations"`
+	Salt       string `json:"salt"`
+	IV         string `json:"iv"`
+	CT         string `json:"ct"`
 }
 
 type submission struct {
@@ -78,7 +102,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "galat: home dir:", err)
 		os.Exit(1)
 	}
-	defaultPrivateKey := filepath.Join(home, ".local", "share", "kotak-masukan", "private-key.txt")
+	defaultPrivateKey := filepath.Join(home, ".local", "share", "kotak-masukan", "private-key.json")
 
 	switch os.Args[1] {
 	case "keygen":
@@ -95,11 +119,81 @@ func main() {
 			os.Exit(1)
 		}
 
+		// Passphrase diminta dua kali dan wajib sama.
+		stdinReader := bufio.NewReader(os.Stdin)
+		passphrases := make([]string, 0, 2)
+		for _, prompt := range []string{"Passphrase baru (min. 12 karakter): ", "Ulangi passphrase: "} {
+			if term.IsTerminal(int(os.Stdin.Fd())) {
+				fmt.Fprint(os.Stderr, prompt)
+				typed, err := term.ReadPassword(int(os.Stdin.Fd()))
+				fmt.Fprintln(os.Stderr)
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "galat: baca passphrase:", err)
+					os.Exit(1)
+				}
+				passphrases = append(passphrases, string(typed))
+			} else {
+				line, err := stdinReader.ReadString('\n')
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "galat: baca passphrase dari stdin:", err)
+					os.Exit(1)
+				}
+				passphrases = append(passphrases, strings.TrimRight(line, "\r\n"))
+			}
+		}
+		if passphrases[0] != passphrases[1] {
+			fmt.Fprintln(os.Stderr, "galat: passphrase tidak sama")
+			os.Exit(1)
+		}
+		if len([]rune(passphrases[0])) < minPassphraseLength {
+			fmt.Fprintln(os.Stderr, "galat: passphrase minimal", minPassphraseLength, "karakter")
+			os.Exit(1)
+		}
+
 		privateKey, err := ecdh.P256().GenerateKey(rand.Reader)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "galat: generate key:", err)
 			os.Exit(1)
 		}
+
+		salt := make([]byte, 16)
+		if _, err := rand.Read(salt); err != nil {
+			fmt.Fprintln(os.Stderr, "galat: crypto/rand:", err)
+			os.Exit(1)
+		}
+		wrapKey, err := pbkdf2.Key(sha256.New, passphrases[0], salt, pbkdf2Iterations, 32)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "galat: pbkdf2:", err)
+			os.Exit(1)
+		}
+		wrapBlock, err := aes.NewCipher(wrapKey)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "galat:", err)
+			os.Exit(1)
+		}
+		wrapGCM, err := cipher.NewGCM(wrapBlock)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "galat:", err)
+			os.Exit(1)
+		}
+		wrapIV := make([]byte, 12)
+		if _, err := rand.Read(wrapIV); err != nil {
+			fmt.Fprintln(os.Stderr, "galat: crypto/rand:", err)
+			os.Exit(1)
+		}
+		keyFileJSON, err := json.Marshal(keyFile{
+			V:          1,
+			KDF:        "pbkdf2-sha256",
+			Iterations: pbkdf2Iterations,
+			Salt:       base64.StdEncoding.EncodeToString(salt),
+			IV:         base64.StdEncoding.EncodeToString(wrapIV),
+			CT:         base64.StdEncoding.EncodeToString(wrapGCM.Seal(nil, wrapIV, privateKey.Bytes(), nil)),
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "galat:", err)
+			os.Exit(1)
+		}
+
 		if err := os.MkdirAll(filepath.Dir(*privateKeyPath), 0o700); err != nil {
 			fmt.Fprintln(os.Stderr, "galat:", err)
 			os.Exit(1)
@@ -110,7 +204,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "galat:", err)
 			os.Exit(1)
 		}
-		if _, err := file.WriteString(base64.StdEncoding.EncodeToString(privateKey.Bytes()) + "\n"); err != nil {
+		if _, err := file.Write(append(keyFileJSON, '\n')); err != nil {
 			file.Close()
 			fmt.Fprintln(os.Stderr, "galat:", err)
 			os.Exit(1)
@@ -131,7 +225,7 @@ func main() {
 		fmt.Println("private key:", *privateKeyPath)
 		fmt.Println("public key :", publicKey)
 		fmt.Println("ditulis ke :", *publicKeyJS)
-		fmt.Println("Backup private key ini di tempat aman. Tanpa private key, isian tidak bisa dibuka.")
+		fmt.Println("Backup berkas private key ini dan ingat passphrase-nya. Tanpa keduanya, isian tidak bisa dibuka.")
 
 	case "open":
 		flags := flag.NewFlagSet("open", flag.ExitOnError)
@@ -165,14 +259,67 @@ func main() {
 			os.Exit(1)
 		}
 
-		keyText, err := os.ReadFile(*privateKeyPath)
+		keyFileBytes, err := os.ReadFile(*privateKeyPath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "galat:", err)
 			os.Exit(1)
 		}
-		keyBytes, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(keyText)))
+		var stored keyFile
+		keyDecoder := json.NewDecoder(strings.NewReader(string(keyFileBytes)))
+		keyDecoder.DisallowUnknownFields()
+		if err := keyDecoder.Decode(&stored); err != nil {
+			fmt.Fprintln(os.Stderr, "galat: berkas private key rusak:", err)
+			os.Exit(1)
+		}
+		if stored.V != 1 || stored.KDF != "pbkdf2-sha256" || stored.Iterations != pbkdf2Iterations {
+			fmt.Fprintln(os.Stderr, "galat: format berkas private key tidak dikenal")
+			os.Exit(1)
+		}
+		storedSalt, err1 := base64.StdEncoding.DecodeString(stored.Salt)
+		storedIV, err2 := base64.StdEncoding.DecodeString(stored.IV)
+		storedCT, err3 := base64.StdEncoding.DecodeString(stored.CT)
+		if err1 != nil || err2 != nil || err3 != nil || len(storedSalt) != 16 || len(storedIV) != 12 {
+			fmt.Fprintln(os.Stderr, "galat: berkas private key rusak")
+			os.Exit(1)
+		}
+
+		var passphrase string
+		if term.IsTerminal(int(os.Stdin.Fd())) {
+			fmt.Fprint(os.Stderr, "Passphrase private key: ")
+			typed, err := term.ReadPassword(int(os.Stdin.Fd()))
+			fmt.Fprintln(os.Stderr)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "galat: baca passphrase:", err)
+				os.Exit(1)
+			}
+			passphrase = string(typed)
+		} else {
+			line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "galat: baca passphrase dari stdin:", err)
+				os.Exit(1)
+			}
+			passphrase = strings.TrimRight(line, "\r\n")
+		}
+
+		unwrapKey, err := pbkdf2.Key(sha256.New, passphrase, storedSalt, stored.Iterations, 32)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "galat: private key bukan base64:", err)
+			fmt.Fprintln(os.Stderr, "galat: pbkdf2:", err)
+			os.Exit(1)
+		}
+		unwrapBlock, err := aes.NewCipher(unwrapKey)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "galat:", err)
+			os.Exit(1)
+		}
+		unwrapGCM, err := cipher.NewGCM(unwrapBlock)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "galat:", err)
+			os.Exit(1)
+		}
+		keyBytes, err := unwrapGCM.Open(nil, storedIV, storedCT, nil)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "ditolak: passphrase salah")
 			os.Exit(1)
 		}
 		privateKey, err := ecdh.P256().NewPrivateKey(keyBytes)
