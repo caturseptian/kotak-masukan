@@ -3,11 +3,13 @@
 // Menerima satu isian yang sudah di-encrypt di browser lalu menyimpannya ke D1.
 //
 // Yang disimpan HANYA: id acak (UUID v4) dan ciphertext.
-// Yang TIDAK disimpan dan TIDAK di-log: IP, jam kirim, user agent, cookie, sandi.
+// Yang TIDAK disimpan dan TIDAK di-log: IP, jam kirim, user agent, cookie, kode isi.
 // Function ini tidak memanggil console.log sama sekali.
 //
-// Sandi: satu sandi yang sama untuk semua pengisi, dibagikan di grup. Server hanya
-// memegang hash SHA-256-nya (secret PASSWORD_SHA256), jadi sandi tidak ada di repository.
+// Kode isi: satu kode yang sama untuk semua pengisi, dibagikan di grup. Browser mengubahnya
+// menjadi fill token = hex(PBKDF2-SHA256(kode isi, fill_token_salt, 600.000)) dan hanya
+// mengirim token itu di header X-Fill-Token. Server hanya memegang SHA-256(fill token)
+// di tabel settings (hasil /setup.html). Kode isi tidak pernah sampai ke server.
 
 const RESPONSE_HEADERS = {
   "Cache-Control": "no-store",
@@ -23,9 +25,6 @@ export async function onRequestPost(context) {
   if (typeof env.CLOSES_AT !== "string" || Number.isNaN(Date.parse(env.CLOSES_AT))) {
     return new Response("Server belum dikonfigurasi.", { status: 500, headers: RESPONSE_HEADERS });
   }
-  if (typeof env.PASSWORD_SHA256 !== "string" || !/^[0-9a-f]{64}$/.test(env.PASSWORD_SHA256)) {
-    return new Response("Server belum dikonfigurasi.", { status: 500, headers: RESPONSE_HEADERS });
-  }
   const maxSubmissions = Number.parseInt(env.MAX_SUBMISSIONS, 10);
   if (!Number.isInteger(maxSubmissions) || maxSubmissions < 1) {
     return new Response("Server belum dikonfigurasi.", { status: 500, headers: RESPONSE_HEADERS });
@@ -35,22 +34,27 @@ export async function onRequestPost(context) {
     return new Response("Pengisian sudah ditutup.", { status: 410, headers: RESPONSE_HEADERS });
   }
 
-  // Sandi dibandingkan lewat hash SHA-256, constant-time.
-  const password = request.headers.get("X-Password");
-  if (password === null || password.length < 1 || password.length > 200) {
-    return new Response("Sandi salah.", { status: 403, headers: RESPONSE_HEADERS });
+  const settings = await env.DB.prepare("SELECT fill_token_sha256 FROM settings WHERE id = 1").first();
+  if (settings === null || typeof settings.fill_token_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(settings.fill_token_sha256)) {
+    return new Response("Kotak masukan belum di-setup.", { status: 503, headers: RESPONSE_HEADERS });
   }
-  const givenHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password)));
+
+  // Fill token dibandingkan lewat hash SHA-256, constant-time.
+  const fillToken = request.headers.get("X-Fill-Token");
+  if (fillToken === null || !/^[0-9a-f]{64}$/.test(fillToken)) {
+    return new Response("Kode isi salah.", { status: 403, headers: RESPONSE_HEADERS });
+  }
+  const givenHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fillToken)));
   const expectedHash = new Uint8Array(32);
   for (let i = 0; i < 32; i++) {
-    expectedHash[i] = Number.parseInt(env.PASSWORD_SHA256.slice(i * 2, i * 2 + 2), 16);
+    expectedHash[i] = Number.parseInt(settings.fill_token_sha256.slice(i * 2, i * 2 + 2), 16);
   }
   let diff = 0;
   for (let i = 0; i < 32; i++) {
     diff |= givenHash[i] ^ expectedHash[i];
   }
   if (diff !== 0) {
-    return new Response("Sandi salah.", { status: 403, headers: RESPONSE_HEADERS });
+    return new Response("Kode isi salah.", { status: 403, headers: RESPONSE_HEADERS });
   }
 
   const contentType = request.headers.get("Content-Type");
@@ -59,7 +63,7 @@ export async function onRequestPost(context) {
   }
 
   const body = await request.text();
-  if (body.length > 40000) {
+  if (body.length > 110000) {
     return new Response("Isian terlalu panjang.", { status: 413, headers: RESPONSE_HEADERS });
   }
 
@@ -88,7 +92,7 @@ export async function onRequestPost(context) {
     return new Response("Format kiriman salah.", { status: 400, headers: RESPONSE_HEADERS });
   }
   // ct = kelipatan 1024 byte + 16 byte tag GCM; minimal 1040 byte -> 1388 karakter base64.
-  if (typeof data.ct !== "string" || data.ct.length < 1388 || data.ct.length > 30000 || !BASE64_PATTERN.test(data.ct)) {
+  if (typeof data.ct !== "string" || data.ct.length < 1388 || data.ct.length > 100000 || !BASE64_PATTERN.test(data.ct)) {
     return new Response("Format kiriman salah.", { status: 400, headers: RESPONSE_HEADERS });
   }
 
