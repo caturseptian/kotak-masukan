@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Kotak Masukan untuk Tian</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Kotak Masukan untuk Tian</h1>
+
+  <p>Nilai, kritik, saran, unek-unek, apa saja. Isi sejujurnya, no hard feeling.</p>
+
+  <details class="privacy">
+    <summary>Kenapa ini benar-benar anonim?</summary>
+    <ul>
+      <li>Tidak ada login, email, atau nama. Semua orang memakai sandi yang sama.</li>
+      <li>Isianmu di-encrypt di browser ini sebelum dikirim. Yang sampai ke server hanya ciphertext. Hanya Tian yang bisa decrypt, dengan private key di laptopnya sendiri.</li>
+      <li>Server tidak menyimpan IP, jam kirim, cookie, atau perangkat. Database hanya berisi id acak dan ciphertext.</li>
+      <li>Tidak ada analytics, pelacak, font, atau script dari luar. Cek sendiri lewat "View Source".</li>
+      <li>Kamu boleh mengisi berapa kali pun, jadi jumlah isian tidak menunjukkan siapa mengisi.</li>
+      <li>Tian baru membuka semua isian sekaligus sesudah pengisian ditutup, dengan urutan diacak.</li>
+      <li>Kode lengkapnya terbuka: <a href="https://github.com/caturseptian/kotak-masukan" rel="noreferrer">github.com/caturseptian/kotak-masukan</a>.</li>
+    </ul>
+    <p>Satu hal yang tidak bisa dijaga oleh kode: <strong>gaya tulisan dan cerita yang cuma kamu yang tahu</strong>. Kalau mau benar-benar aman, tulis dengan bahasa umum.</p>
+  </details>
+
+  <p id="status" class="status"></p>
+
+  <form id="form" novalidate>
+    <fieldset>
+      <legend>Penilaian (1 = sangat kurang, 5 = sangat baik)</legend>
+      <p class="hint">Semua boleh dilewati.</p>
+
+      <div class="rating" data-aspect="communication">
+        <p>Komunikasi (jelas, mudah dihubungi, enak diajak bicara)</p>
+      </div>
+      <div class="rating" data-aspect="direction">
+        <p>Cara membagi tugas dan memberi arahan</p>
+      </div>
+      <div class="rating" data-aspect="incident_response">
+        <p>Respons saat ada masalah atau error</p>
+      </div>
+      <div class="rating" data-aspect="openness">
+        <p>Terbuka terhadap masukan dan pendapat berbeda</p>
+      </div>
+      <div class="rating" data-aspect="technical">
+        <p>Kemampuan teknis</p>
+      </div>
+      <div class="rating" data-aspect="leadership">
+        <p>Kepemimpinan dan keputusan</p>
+      </div>
+      <div class="rating" data-aspect="attitude">
+        <p>Sikap dan cara memperlakukan rekan kerja</p>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Tulis bebas (semua boleh kosong)</legend>
+      <label for="keep">Yang sudah bagus dan perlu dipertahankan</label>
+      <textarea id="keep" maxlength="4000" rows="4"></textarea>
+
+      <label for="change">Yang perlu diubah, dikurangi, atau dihentikan</label>
+      <textarea id="change" maxlength="4000" rows="4"></textarea>
+
+      <label for="other">Kritik, saran, unek-unek, apa saja</label>
+      <textarea id="other" maxlength="4000" rows="6"></textarea>
+    </fieldset>
+
+    <fieldset>
+      <legend>Sandi</legend>
+      <label for="password">Sandi dari grup</label>
+      <input id="password" type="password" autocomplete="off" maxlength="200" required>
+    </fieldset>
+
+    <button id="submit" type="submit">Kirim</button>
+    <p id="result" class="result" role="status" aria-live="polite"></p>
+  </form>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
