@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Baca Kotak Masukan</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Baca Kotak Masukan</h1>
+
+  <p>Kode baca tidak dikirim ke server. Browser ini memakai kode baca untuk membuka isian di layar ini saja.</p>
+
+  <form id="read-form" novalidate>
+    <fieldset>
+      <legend>Kode baca</legend>
+      <label for="read-code">Kode baca</label>
+      <input id="read-code" type="password" autocomplete="off" maxlength="500" required>
+    </fieldset>
+    <button id="open" type="submit">Buka</button>
+  </form>
+
+  <p id="result" class="result" role="status" aria-live="polite"></p>
+
+  <section id="report" hidden>
+    <p id="count"></p>
+    <h2>Semua isian (urutan diacak)</h2>
+    <div id="submissions"></div>
+    <h2>Rata-rata penilaian angka</h2>
+    <dl id="averages"></dl>
+  </section>
+</main>
+<script type="module" src="read.js"></script>
+</body>
+</html>
