@@ -79,3 +79,20 @@ button {
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .result { font-weight: 600; }
+
+.notice {
+  border-left: 4px solid var(--accent);
+  padding: 0.25rem 0 0.25rem 0.75rem;
+}
+
+.confirm {
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem 1rem;
+  margin: 1rem 0;
+}
+.confirm h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
+.confirm dt { font-weight: 600; margin-top: 0.5rem; }
+.confirm dd { margin: 0.1rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+button.secondary { background: transparent; color: inherit; border: 1px solid var(--border); }

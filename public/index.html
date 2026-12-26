@@ -29,6 +29,8 @@
 
   <p id="status" class="status"></p>
 
+  <p class="notice">Sesudah dikirim, isian <strong>tidak bisa diedit atau dilihat lagi</strong>, termasuk oleh kamu sendiri. Kalau ada yang mau ditambah atau diralat, kirim saja isian baru. Boleh berkali-kali.</p>
+
   <form id="form" novalidate>
     <fieldset>
       <legend>Penilaian (1 = sangat kurang, 5 = sangat baik)</legend>
@@ -76,8 +78,19 @@
     </fieldset>
 
     <button id="submit" type="submit">Kirim</button>
-    <p id="result" class="result" role="status" aria-live="polite"></p>
   </form>
+
+  <section id="confirm" class="confirm" hidden aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Cek dulu sebelum dikirim</h2>
+    <p>Sesudah dikirim, isian ini tidak bisa diedit atau dilihat lagi. Yang akan dikirim:</p>
+    <dl id="confirm-summary"></dl>
+    <div class="confirm-actions">
+      <button id="confirm-yes" type="button">Ya, kirim sekarang</button>
+      <button id="confirm-back" type="button" class="secondary">Kembali edit</button>
+    </div>
+  </section>
+
+  <p id="result" class="result" role="status" aria-live="polite"></p>
 </main>
 <script type="module" src="app.js"></script>
 </body>

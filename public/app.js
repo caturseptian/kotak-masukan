@@ -52,8 +52,19 @@ fetch("/api/status", { cache: "no-store", credentials: "omit" })
     status.textContent = "";
   });
 
-form.addEventListener("submit", async (event) => {
+const confirmSection = document.getElementById("confirm");
+const confirmSummary = document.getElementById("confirm-summary");
+const confirmYes = document.getElementById("confirm-yes");
+const confirmBack = document.getElementById("confirm-back");
+
+// Isian yang menunggu konfirmasi. Form dikunci selama konfirmasi, jadi isi ini
+// sama persis dengan yang dilihat pengisi di ringkasan.
+let pending = null;
+
+// Langkah 1: tombol Kirim hanya menampilkan ringkasan untuk dikonfirmasi.
+form.addEventListener("submit", (event) => {
   event.preventDefault();
+  result.textContent = "";
 
   const password = document.getElementById("password").value;
   if (password.length === 0) {
@@ -80,11 +91,61 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
+  // Ringkasan disusun dengan textContent, bukan innerHTML.
+  confirmSummary.replaceChildren();
+  for (const box of document.querySelectorAll(".rating")) {
+    const aspect = box.dataset.aspect;
+    const dt = document.createElement("dt");
+    dt.textContent = box.querySelector("p").textContent;
+    const dd = document.createElement("dd");
+    dd.textContent = ratings[aspect] === null ? "dilewati" : String(ratings[aspect]);
+    confirmSummary.append(dt, dd);
+  }
+  for (const [label, text] of [
+    ["Yang perlu dipertahankan", submission.keep],
+    ["Yang perlu diubah", submission.change],
+    ["Kritik, saran, apa saja", submission.other],
+  ]) {
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = text === "" ? "(kosong)" : text;
+    confirmSummary.append(dt, dd);
+  }
+
+  pending = { submission: submission, password: password };
+  for (const fieldset of form.querySelectorAll("fieldset")) {
+    fieldset.disabled = true;
+  }
   submitButton.disabled = true;
+  confirmSection.hidden = false;
+  confirmSection.scrollIntoView({ block: "start" });
+  confirmYes.focus();
+});
+
+confirmBack.addEventListener("click", () => {
+  pending = null;
+  confirmSection.hidden = true;
+  for (const fieldset of form.querySelectorAll("fieldset")) {
+    fieldset.disabled = false;
+  }
+  submitButton.disabled = false;
+  submitButton.scrollIntoView({ block: "center" });
+});
+
+// Langkah 2: baru di sini isian di-encrypt lalu dikirim.
+confirmYes.addEventListener("click", async () => {
+  if (pending === null) {
+    return;
+  }
+  const password = pending.password;
+  confirmYes.disabled = true;
+  confirmBack.disabled = true;
   result.textContent = "Encrypt lalu mengirim...";
 
+  let sent = false;
   try {
-    const encrypted = await encrypt(JSON.stringify(submission), PUBLIC_KEY);
+    const encrypted = await encrypt(JSON.stringify(pending.submission), PUBLIC_KEY);
     const response = await fetch("/api/submit", {
       method: "POST",
       cache: "no-store",
@@ -93,16 +154,27 @@ form.addEventListener("submit", async (event) => {
       body: JSON.stringify(encrypted),
     });
     if (response.status === 204) {
+      sent = true;
+      result.textContent = "Terkirim. Terima kasih! Mau menambah lagi? Silakan isi ulang.";
+    } else {
+      result.textContent = "Gagal: " + (await response.text()) + " Isianmu belum terkirim dan masih ada di form.";
+    }
+  } catch (error) {
+    result.textContent = "Gagal mengirim. Cek koneksi lalu coba lagi. Isianmu masih ada di form.";
+  } finally {
+    pending = null;
+    confirmSection.hidden = true;
+    confirmYes.disabled = false;
+    confirmBack.disabled = false;
+    for (const fieldset of form.querySelectorAll("fieldset")) {
+      fieldset.disabled = false;
+    }
+    submitButton.disabled = false;
+    if (sent) {
       // Sandi dipertahankan supaya pengisi bisa langsung mengirim isian berikutnya.
       form.reset();
       document.getElementById("password").value = password;
-      result.textContent = "Terkirim. Terima kasih! Mau menambah lagi? Silakan isi ulang.";
-    } else {
-      result.textContent = "Gagal: " + (await response.text());
     }
-  } catch (error) {
-    result.textContent = "Gagal mengirim. Cek koneksi lalu coba lagi.";
-  } finally {
-    submitButton.disabled = false;
+    result.scrollIntoView({ block: "center" });
   }
 });
